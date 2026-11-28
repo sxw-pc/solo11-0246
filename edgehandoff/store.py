@@ -21,6 +21,20 @@ CREATE TABLE IF NOT EXISTS access_replicas(id TEXT PRIMARY KEY,block_id TEXT,sit
 CREATE TABLE IF NOT EXISTS erasure_tickets(id TEXT PRIMARY KEY,customer TEXT,host TEXT,before_at INTEGER,status TEXT);
 CREATE TABLE IF NOT EXISTS hold_notices(id TEXT PRIMARY KEY,customer TEXT,host TEXT,start_at INTEGER,end_at INTEGER,issued_at INTEGER,status TEXT);
 CREATE TABLE IF NOT EXISTS storage_objects(site TEXT,object_key TEXT,version TEXT,byte_digest TEXT,byte_count INTEGER,physical_state TEXT,PRIMARY KEY(site,object_key,version));
+CREATE TABLE IF NOT EXISTS access_entries(id TEXT PRIMARY KEY,block_id TEXT,host TEXT,claim_epoch INTEGER,customer TEXT,start_at INTEGER,end_at INTEGER,byte_offset INTEGER,byte_length INTEGER,byte_digest TEXT,state TEXT);
+CREATE TABLE IF NOT EXISTS gateway_segments(id TEXT PRIMARY KEY,host TEXT,claim_epoch INTEGER,start_at INTEGER,end_at INTEGER,byte_digest TEXT,byte_count INTEGER,state TEXT);
+CREATE TABLE IF NOT EXISTS backup_copies(id TEXT PRIMARY KEY,block_id TEXT,location TEXT,byte_digest TEXT,byte_count INTEGER,state TEXT,custodian TEXT);
+CREATE TABLE IF NOT EXISTS trusted_issuers(id TEXT PRIMARY KEY,label TEXT,valid_from INTEGER,valid_to INTEGER);
+CREATE TABLE IF NOT EXISTS hold_validations(notice_id TEXT PRIMARY KEY,issuer_id TEXT,customer TEXT,host TEXT,start_at INTEGER,end_at INTEGER,case_ref TEXT,issued_at INTEGER,arrived_at INTEGER,release_doc TEXT,released_at INTEGER,verdict TEXT,reason TEXT);
+CREATE TABLE IF NOT EXISTS entry_holds(entry_id TEXT,notice_id TEXT,case_ref TEXT,hold_start INTEGER,hold_end INTEGER,byte_offset INTEGER,byte_length INTEGER,PRIMARY KEY(entry_id,notice_id));
+CREATE TABLE IF NOT EXISTS erasure_requests_meta(ticket_id TEXT PRIMARY KEY,customer TEXT,host TEXT,claim_epoch INTEGER,before_at INTEGER,requested_at INTEGER,case_ref TEXT,disposition TEXT);
+CREATE TABLE IF NOT EXISTS erasure_scopes(ticket_id TEXT,entry_id TEXT,in_scope INTEGER,held INTEGER,byte_length INTEGER,byte_digest TEXT,PRIMARY KEY(ticket_id,entry_id));
+CREATE TABLE IF NOT EXISTS storage_commands(id TEXT PRIMARY KEY,ticket_id TEXT,target_kind TEXT,target_id TEXT,site TEXT,object_key TEXT,version TEXT,byte_digest TEXT,command TEXT,state TEXT,sent_at INTEGER,ack_at INTEGER,note TEXT);
+CREATE TABLE IF NOT EXISTS gateway_reports(id TEXT PRIMARY KEY,segment_id TEXT,ticket_id TEXT,at INTEGER,previous_state TEXT,reported_state TEXT,note TEXT);
+CREATE TABLE IF NOT EXISTS resurrection_events(id TEXT PRIMARY KEY,site TEXT,object_key TEXT,version TEXT,byte_digest TEXT,detected_at INTEGER,ticket_id TEXT,corrected_proof_id TEXT);
+CREATE TABLE IF NOT EXISTS erasure_proofs(id TEXT PRIMARY KEY,ticket_id TEXT,kind TEXT,revision INTEGER,supersedes TEXT,customer TEXT,host TEXT,claim_epoch INTEGER,issued_at INTEGER,payload_json TEXT);
+CREATE TABLE IF NOT EXISTS hold_inventories(id TEXT PRIMARY KEY,ticket_id TEXT,revision INTEGER,supersedes TEXT,issued_at INTEGER,payload_json TEXT);
+CREATE TABLE IF NOT EXISTS vault_objects(id TEXT PRIMARY KEY,ticket_id TEXT,source_block_id TEXT,object_key TEXT,site TEXT,version TEXT,byte_digest TEXT,byte_count INTEGER,state TEXT,custodian TEXT,created_at INTEGER);
 """
 
 def connect(path):
@@ -47,8 +61,8 @@ def one(db,sql,args=()):
 def rows(db,sql,args=()):return [dict(r) for r in db.execute(sql,args)]
 
 def execute(db,subsystem,step):
-    from . import ownership,certificate,cutover,access_archive,object_storage
-    module={'ownership':ownership,'certificate':certificate,'cutover':cutover,'archive':access_archive,'storage':object_storage}[subsystem]
+    from . import ownership,certificate,cutover,access_archive,object_storage,erasure
+    module={'ownership':ownership,'certificate':certificate,'cutover':cutover,'archive':access_archive,'storage':object_storage,'erasure':erasure}[subsystem]
     with tx(db):
         old=one(db,'SELECT * FROM events WHERE request_id=?',(step['request_id'],))
         if old:
